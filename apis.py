@@ -9,6 +9,7 @@ load_dotenv()
 
 MODEL_PATH = os.getenv("MODEL_PATH")
 CLASS_NAMES = os.getenv("CLASS_NAMES").split(",")
+THRESHOLD = 0.5
 
 classifier = ImageClassificationService(MODEL_PATH, CLASS_NAMES)
 

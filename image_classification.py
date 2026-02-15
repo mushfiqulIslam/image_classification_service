@@ -12,56 +12,30 @@ from tensorflow.keras import layers, models
 
 
 class ImageClassificationService:
-    def __init__(self, model_path, class_names, img_size=(224, 224)):
+    def __init__(self, model_path, class_names, img_size=(224, 224), threshold=0.5):
         self.model = None
         self.model_path = model_path
         self.class_names = class_names
         self.img_size = img_size
-        self.build_and_load_model()
+        self.threshold = threshold
+        if os.path.exists(model_path):
+            self.load_model()
+        else:
+            print(f"Model not found at {model_path}")
     
-    def build_model_architecture(self):
-        print("\nBuilding model architecture...")
-        base_model = MobileNetV2(
-            weights='imagenet',
-            include_top=False,
-            input_shape=(*self.img_size, 3)
-        )
-        
-        for layer in base_model.layers[:50]:
-            layer.trainable = False
-        
-        model = models.Sequential([
-            base_model,
-            layers.GlobalAveragePooling2D(),
-            layers.Dense(512, activation='relu'),
-            layers.Dropout(0.5),
-            layers.Dense(256, activation='relu'),
-            layers.Dropout(0.3),
-            layers.Dense(len(self.class_names), activation='softmax')
-        ])
-        
-        print(f"Architecture built: {len(model.layers)} layers")
-        return model
-    
-    def build_and_load_model(self):
-        if not os.path.exists(self.model_path):
-            print(f"Model file not found: {self.model_path}")
-            raise FileNotFoundError(f"Model file not found: {self.model_path}")
-        
-        print(f"Loading model from: {self.model_path} as weights file")
+    def load_model(self):
         try:
-            self.model = self.build_model_architecture()
-            self.model.load_weights(self.model_path)
+            self.model = keras.models.load_model(self.model_path, compile=False)
             self.model.compile(
                 optimizer='adam',
-                loss='categorical_crossentropy',
-                metrics=['accuracy']
+                loss='binary_crossentropy',
+                metrics=['binary_accuracy']
             )
             
             print("Model loaded successfully")
         except Exception as e:
-            print(f"Method 3 failed: {str(e)[:100]}...")
-            raise Exception(e)
+            print(f"✗ Error loading model: {e}")
+            self.model = None
     
     def preprocess_image_from_url(self, url):
         try:
@@ -103,20 +77,23 @@ class ImageClassificationService:
             
             img_batch = np.expand_dims(img, axis=0)
             predictions = self.model.predict(img_batch, verbose=0)[0]
-            top_indices = np.argsort(predictions)[::-1][:3]
-            
             results = []
-            for idx in top_indices:
+            for i, (label_name, score) in enumerate(zip(self.class_names, predictions)):
                 results.append({
-                    'label': self.class_names[idx],
-                    'score': float(predictions[idx]),
-                    'percentage': f"{predictions[idx]*100:.2f}%"
+                    'label': label_name,
+                    'score': float(score),
+                    'percentage': f"{score*100:.2f}%",
+                    'predicted': bool(score >= self.threshold)  # NEW
                 })
             
+            results = sorted(results, key=lambda x: x['score'], reverse=True)
+            predicted_labels = [r['label'] for r in results if r['predicted']]
+            
             return {
-                'predictions': results,
-                'top_prediction': results[0]['label'],
-                'confidence': results[0]['percentage']
+                'all_predictions': results,
+                'predicted_labels': predicted_labels,
+                'num_predicted': len(predicted_labels),
+                'threshold': self.threshold
             }, None
             
         except Exception as e:
